@@ -1,0 +1,191 @@
+\documentclass[letterpaper,journal]{IEEEtran}
+
+\usepackage[utf8]{inputenc}
+\usepackage{amsmath,amsfonts,amssymb}
+\usepackage{booktabs,array}
+\usepackage{graphicx}
+\usepackage{cite}
+\usepackage{microtype}
+\usepackage{textcomp}
+\usepackage{url}
+\usepackage[hidelinks]{hyperref}
+
+\graphicspath{{figures/}}
+\renewcommand{\arraystretch}{1.04}
+\renewcommand{\ttdefault}{cmtt}
+\emergencystretch=2em
+
+\hyphenation{time-step compute-weighted}
+
+\title{Are SNNs Really More Energy-Efficient Than ANNs?}
+
+\author{Dedong Zhao (dedong.zhao@ihp-microelectronics.com)}
+
+\begin{document}
+\markboth{Research Note, August 6, 2026}%
+{Zhao: Are SNNs Really More Energy-Efficient Than ANNs?}
+\maketitle
+
+\begin{abstract}
+This note compares conventional VGG-16 with a topology-matched spiking VGG-16 for static-image inference. The ANN processes the image once; the SNN repeats the same image for $T$ time steps. The numerical boundary uses the dominant terms: ANN MAC cost and SNN MAC/ACC cost. Bias ACC, decay shift, threshold CMP, ReLU CMP, and MaxPool CMP costs are reported separately as an operation-share audit. The main result is conditional: SNNs can be cheaper only when compute-weighted spike sparsity is high enough and the time window is short enough.
+\end{abstract}
+
+\begin{IEEEkeywords}
+spiking neural networks, artificial neural networks, VGG-16, energy efficiency, sparsity, operation cost.
+\end{IEEEkeywords}
+
+\section{Setup}
+\IEEEPARstart{B}{oth} models use VGG-16 configuration D with a $224\times224$ RGB input~\cite{simonyan2015vgg}. The conventional ANN workload is
+\[
+C_{\mathrm{VGG}}=15.4703\ \mathrm{GMAC}.
+\]
+The first convolution contributes $C_1=0.0867$ GMAC, so
+\[
+q=C_1/C_{\mathrm{VGG}}=0.00560457.
+\]
+Across all spiking layers, the VGG-16 topology requires $N_{\mathrm{LIF}}=13.5567$ million neuron-state updates per time step. Normalized by the ANN MAC workload, this state-update scale is
+\[
+n=N_{\mathrm{LIF}}/C_{\mathrm{VGG}}=0.00087631.
+\]
+The ANN ReLU count after hidden weighted layers is $N_{\mathrm{ReLU}}=13.5557$ million, giving $\rho=N_{\mathrm{ReLU}}/C_{\mathrm{VGG}}=0.00087624$. The five $2\times2$ MaxPool layers require $N_{\mathrm{pool}}=4.5911$ million comparisons, giving $p=N_{\mathrm{pool}}/C_{\mathrm{VGG}}=0.00029677$.
+
+The static image is repeated for $T$ SNN time steps. The terms checked in the cost audit are:
+\begin{itemize}
+\item MAC: ANN baseline and repeated dense first SNN layer.
+\item ACC: sparse synaptic integration.
+\item Bias ACC: bias accumulation.
+\item Decay shift: LIF decay approximated with a shift operation.
+\item Threshold CMP: SNN threshold test.
+\item ReLU CMP: ANN activation comparison.
+\item MaxPool CMP: three comparisons per $2\times2$ pooling output.
+\end{itemize}
+Let $\bar r$ be the compute-weighted firing rate after the first layer:
+\[
+\bar r=\frac{\sum_{l=2}^{L}r_{l-1}C_l}{C_{\mathrm{rest}}},\qquad \bar s=1-\bar r.
+\]
+This weighting matters: layers with larger dense workload contribute more to the average firing rate.
+
+\section{Cost Model}
+Using IHP 130 nm synthesized area data, the area mapping is MAC = variable multiplier + adder, ACC = adder, SHIFT = shift operation, and CMP = greater-or-equal comparator. Table~\ref{tab:area-cost} gives the coefficients used in the cost model.
+
+\begin{table}[t]
+\caption{Area-Derived Operation-Cost Coefficients}
+\label{tab:area-cost}
+\centering
+\footnotesize
+\setlength{\tabcolsep}{3.4pt}
+\begin{tabular}{@{}lrrrr@{}}
+\toprule
+Type & MAC ($\mu$m$^2$) & $\alpha$ & $\delta$ & $\gamma$\\
+\midrule
+INT8 & 1319.55 & 0.184 & 0.142 & 0.141\\
+INT16 & 4620.99 & 0.110 & 0.086 & 0.085\\
+INT32 & 15475.25 & 0.067 & 0.050 & 0.050\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+Table~\ref{tab:shares} shows that the non-MAC/ACC terms are below 1\% at the representative point. The main numerical boundary therefore uses the dominant terms: ANN MACs, repeated first-layer SNN MACs, and sparsity-dependent SNN ACCs. With $\alpha$ as the ACC/MAC coefficient, the normalized SNN-to-ANN computational-cost ratio is
+\[
+R_b(T,\bar r)=T\left[q+\alpha_b(1-q)\bar r\right].
+\]
+Substituting the synthesized coefficients gives
+\begin{align}
+R_8(T,\bar r)&=T(0.005605+0.182482\bar r),\\
+R_{16}(T,\bar r)&=T(0.005605+0.109077\bar r),\\
+R_{32}(T,\bar r)&=T(0.005605+0.066593\bar r).
+\end{align}
+Values below one favor the SNN under this cost model.
+
+\section{Numerical Boundary}
+The equal-cost time-step limit is obtained from $R_b(T,\bar r)=1$. Figure~\ref{fig:equal-cost} shows the limit over compute-weighted spike sparsity. Figure~\ref{fig:ratio} shows the cost ratio at $T=16$.
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=3in]{fig1_equal_cost_time_steps.pdf}
+\caption{Maximum equal-cost time steps versus compute-weighted spike sparsity.}
+\label{fig:equal-cost}
+\end{figure}
+
+\begin{figure}[t]
+\centering
+\includegraphics[width=3in]{fig2_cost_ratio_t16.pdf}
+\caption{SNN/ANN cost ratio at $T=16$. Values below one favor the SNN.}
+\label{fig:ratio}
+\end{figure}
+
+The same boundary is summarized in Tables~\ref{tab:tmax-bounds} and~\ref{tab:smin-bounds}.
+
+\begin{table}[t]
+\caption{Maximum Equal-Cost Time Steps}
+\label{tab:tmax-bounds}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{5.0pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Sparsity & INT8 & INT16 & INT32\\
+\midrule
+80\% & 23 & 36 & 52\\
+90\% & 41 & 60 & 81\\
+95\% & 67 & 90 & 111\\
+98\% & 108 & 128 & 144\\
+99\% & 134 & 149 & 159\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\begin{table}[t]
+\caption{Minimum Required Compute-Weighted Sparsity}
+\label{tab:smin-bounds}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{5.0pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Time Steps & INT8 & INT16 & INT32\\
+\midrule
+$T=8$ & 34.6\% & 0.0\% & 0.0\%\\
+$T=16$ & 68.8\% & 47.8\% & 14.6\%\\
+$T=32$ & 85.9\% & 76.5\% & 61.5\%\\
+$T=64$ & 94.5\% & 90.8\% & 85.0\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+At $T=16$, the required compute-weighted sparsity is 68.8\% for INT8, 47.8\% for INT16, and 14.6\% for INT32. At 90\% compute-weighted sparsity, the maximum integer time-step budgets are 41, 60, and 81.
+
+\begin{table}[t]
+\caption{Operation-Cost Shares at $T=16$, $\bar s=90\%$}
+\label{tab:shares}
+\centering
+\scriptsize
+\setlength{\tabcolsep}{2.8pt}
+\begin{tabular}{@{}lrrr@{}}
+\toprule
+Operation & INT8 & INT16 & INT32\\
+\midrule
+ANN MAC & 99.98\% & 99.99\% & 99.99\%\\
+ANN bias ACC & 0.016\% & 0.010\% & 0.006\%\\
+ANN ReLU CMP & 0.012\% & 0.007\% & 0.004\%\\
+ANN MaxPool CMP & 0.004\% & 0.003\% & 0.001\%\\
+SNN first MAC & 23.3\% & 33.7\% & 45.5\%\\
+SNN sparse ACC & 75.9\% & 65.6\% & 54.0\%\\
+SNN bias ACC & 0.042\% & 0.036\% & 0.030\%\\
+SNN decay shift & 0.003\% & 0.005\% & 0.004\%\\
+SNN threshold CMP & 0.516\% & 0.447\% & 0.352\%\\
+SNN MaxPool CMP & 0.174\% & 0.151\% & 0.119\%\\
+\bottomrule
+\end{tabular}
+\end{table}
+
+\section{Conclusion}
+For static-image VGG-16, SNN energy efficiency is conditional rather than guaranteed. The repeated dense first layer imposes a time-step-dependent overhead, while sparse ACC dominates the SNN cost once other audited terms are checked to be small. With the IHP 130 nm area-derived coefficients used here, SNNs are computationally cheaper only when compute-weighted spike sparsity is high enough for the selected $T$. This analysis is a computational-cost boundary, not a claim of measured chip energy.
+
+\begin{thebibliography}{1}
+\footnotesize
+\bibitem{simonyan2015vgg}
+K. Simonyan and A. Zisserman, ``Very deep convolutional networks for large-scale image recognition,'' in \emph{ICLR}, 2015.
+\end{thebibliography}
+
+\end{document}
